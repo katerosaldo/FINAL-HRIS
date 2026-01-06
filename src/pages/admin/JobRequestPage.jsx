@@ -1,9 +1,22 @@
-import { useState } from 'react'
-import { mockJobRequests, mockDepartments, mockJobLevels, mockLocations } from '../../data/mockData'
+import { useState, useMemo } from 'react'
+import {
+  mockJobRequests,
+  mockDepartments,
+  mockJobLevels,
+  mockLocations,
+} from '../../data/mockData'
+import { PlusCircle, Edit2, Trash2, Briefcase } from 'lucide-react'
+import SearchFilterBar from '../../components/shared/SearchFilterBar'
+import ConfirmDialog from '../../components/shared/ConfirmDialog'
 
 const JobRequestPage = () => {
   const [requests, setRequests] = useState(mockJobRequests)
   const [showForm, setShowForm] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [searchText, setSearchText] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [departmentFilter, setDepartmentFilter] = useState('all')
+  const [requestToDelete, setRequestToDelete] = useState(null)
   const [formData, setFormData] = useState({
     department: '',
     position: '',
@@ -26,17 +39,31 @@ const JobRequestPage = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    
-    const newRequest = {
-      id: generateRequestId(),
+
+    const base = {
       ...formData,
       targetHireDate: formData.targetHireDate,
       actualOnboardingDate: calculateOnboardingDate(formData.targetHireDate, 3),
-      status: 'Pending',
-      createdAt: new Date().toISOString().split('T')[0],
     }
 
-    setRequests([...requests, newRequest])
+    if (editingId) {
+      // Edit existing
+      setRequests((prev) =>
+        prev.map((req) =>
+          req.id === editingId ? { ...req, ...base } : req
+        )
+      )
+    } else {
+      // Create new
+      const newRequest = {
+        id: generateRequestId(),
+        ...base,
+        status: 'Pending',
+        createdAt: new Date().toISOString().split('T')[0],
+      }
+      setRequests((prev) => [...prev, newRequest])
+    }
+
     setFormData({
       department: '',
       position: '',
@@ -45,6 +72,7 @@ const JobRequestPage = () => {
       location: '',
       targetHireDate: '',
     })
+    setEditingId(null)
     setShowForm(false)
   }
 
@@ -55,19 +83,85 @@ const JobRequestPage = () => {
     })
   }
 
+  const handleEdit = (request) => {
+    setFormData({
+      department: request.department,
+      position: request.position,
+      jobLevel: request.jobLevel,
+      description: request.description,
+      location: request.location,
+      targetHireDate: request.targetHireDate,
+    })
+    setEditingId(request.id)
+    setShowForm(true)
+  }
+
+  const handleDelete = () => {
+    if (!requestToDelete) return
+    setRequests((prev) => prev.filter((r) => r.id !== requestToDelete.id))
+    setRequestToDelete(null)
+  }
+
+  const filteredRequests = useMemo(() => {
+    return requests.filter((req) => {
+      const matchesSearch =
+        !searchText ||
+        req.position.toLowerCase().includes(searchText.toLowerCase()) ||
+        req.department.toLowerCase().includes(searchText.toLowerCase()) ||
+        req.id.toLowerCase().includes(searchText.toLowerCase())
+
+      const matchesStatus =
+        statusFilter === 'all' || req.status === statusFilter
+
+      const matchesDept =
+        departmentFilter === 'all' || req.department === departmentFilter
+
+      return matchesSearch && matchesStatus && matchesDept
+    })
+  }, [requests, searchText, statusFilter, departmentFilter])
+
   return (
     <div>
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">Job Request Management</h1>
-        <button onClick={() => setShowForm(!showForm)} className="btn-primary">
-          {showForm ? 'Cancel' : '+ New Job Request'}
+      <div className="flex justify-between items-center mb-8">
+        <div className="flex items-center space-x-4">
+          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 flex items-center justify-center shadow-lg">
+            <Briefcase className="text-white" size={24} />
+          </div>
+          <div>
+            <h1 className="text-4xl font-bold bg-gradient-to-r from-slate-900 to-slate-700 bg-clip-text text-transparent mb-1">
+              Job Request Management
+            </h1>
+            <p className="text-slate-500 font-medium">
+              Create, review, and track headcount requests across departments.
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            setEditingId(null)
+            setFormData({
+              department: '',
+              position: '',
+              jobLevel: '',
+              description: '',
+              location: '',
+              targetHireDate: '',
+            })
+            setShowForm(!showForm)
+          }}
+          className="btn-primary flex items-center space-x-2"
+        >
+          <PlusCircle size={18} />
+          <span>{showForm ? 'Cancel' : 'New Job Request'}</span>
         </button>
       </div>
 
       {/* Job Request Form */}
       {showForm && (
-        <div className="card mb-6">
-          <h2 className="text-xl font-semibold mb-4">Create Job Request</h2>
+        <div className="card-premium mb-6 animate-slide-up">
+          <h2 className="text-2xl font-bold text-slate-900 mb-6">
+            {editingId ? 'Edit Job Request' : 'Create Job Request'}
+          </h2>
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -183,47 +277,135 @@ const JobRequestPage = () => {
       )}
 
       {/* Job Requests Table */}
-      <div className="card">
-        <h2 className="text-xl font-semibold mb-4">Job Requests</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full">
+      <div className="card-premium">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-2xl font-bold text-slate-900">Job Requests</h2>
+          <p className="text-sm text-slate-500 font-medium bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200">
+            {filteredRequests.length} of {requests.length} requests
+          </p>
+        </div>
+
+        {/* Search & Filters */}
+        <SearchFilterBar
+          searchPlaceholder="Search by ID, position, or department..."
+          searchValue={searchText}
+          onSearchChange={setSearchText}
+        >
+          <select
+            className="input-field w-40"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="all">All Status</option>
+            <option value="Pending">Pending</option>
+            <option value="Approved">Approved</option>
+            <option value="Rejected">Rejected</option>
+          </select>
+          <select
+            className="input-field w-40"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+          >
+            <option value="all">All Departments</option>
+            {mockDepartments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </select>
+        </SearchFilterBar>
+        <div className="table-container">
+          <table className="table">
             <thead>
-              <tr className="border-b border-gray-200">
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Request ID</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Department</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Position</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Job Level</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Location</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Target Hire Date</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Onboarding Date</th>
-                <th className="text-left py-3 px-4 font-semibold text-gray-700">Status</th>
+              <tr>
+                <th>Request ID</th>
+                <th>Department</th>
+                <th>Position</th>
+                <th>Job Level</th>
+                <th>Location</th>
+                <th>Target Hire Date</th>
+                <th>Onboarding Date</th>
+                <th>Status</th>
+                <th className="text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {requests.map((request) => (
-                <tr key={request.id} className="border-b border-gray-100 hover:bg-gray-50">
-                  <td className="py-3 px-4">{request.id}</td>
-                  <td className="py-3 px-4">{request.department}</td>
-                  <td className="py-3 px-4">{request.position}</td>
-                  <td className="py-3 px-4">{request.jobLevel}</td>
-                  <td className="py-3 px-4">{request.location}</td>
-                  <td className="py-3 px-4">{request.targetHireDate}</td>
-                  <td className="py-3 px-4">{request.actualOnboardingDate || 'N/A'}</td>
-                  <td className="py-3 px-4">
-                    <span className={`px-2 py-1 text-xs rounded ${
-                      request.status === 'Approved' ? 'bg-green-100 text-green-800' :
-                      request.status === 'Rejected' ? 'bg-red-100 text-red-800' :
-                      'bg-yellow-100 text-yellow-800'
-                    }`}>
+              {filteredRequests.map((request) => (
+                <tr key={request.id} className="table-row">
+                  <td className="font-semibold text-slate-900">{request.id}</td>
+                  <td>{request.department}</td>
+                  <td className="font-medium text-slate-900">{request.position}</td>
+                  <td>{request.jobLevel}</td>
+                  <td>{request.location}</td>
+                  <td>{request.targetHireDate}</td>
+                  <td>{request.actualOnboardingDate || 'N/A'}</td>
+                  <td>
+                    <span
+                      className={`badge ${
+                        request.status === 'Approved'
+                          ? 'badge-success'
+                          : request.status === 'Rejected'
+                          ? 'badge-danger'
+                          : 'badge-warning'
+                      }`}
+                    >
                       {request.status}
                     </span>
                   </td>
+                  <td className="text-right">
+                    <div className="inline-flex space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => handleEdit(request)}
+                        className="btn-secondary flex items-center space-x-1 text-xs px-3 py-1.5"
+                      >
+                        <Edit2 size={14} />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRequestToDelete(request)}
+                        className="btn-danger flex items-center space-x-1 text-xs px-3 py-1.5"
+                      >
+                        <Trash2 size={14} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
+              {filteredRequests.length === 0 && (
+                <tr>
+                  <td
+                    className="py-12 text-center text-slate-500 text-sm"
+                    colSpan={9}
+                  >
+                    <div className="flex flex-col items-center">
+                      <Briefcase className="text-slate-300 mb-2" size={48} />
+                      <p className="font-medium">No job requests match your criteria.</p>
+                    </div>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
+
+      {/* Delete confirmation */}
+      <ConfirmDialog
+        isOpen={!!requestToDelete}
+        title="Delete Job Request"
+        message={
+          requestToDelete
+            ? `Are you sure you want to delete job request ${requestToDelete.id} (${requestToDelete.position})? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="danger"
+        onConfirm={handleDelete}
+        onCancel={() => setRequestToDelete(null)}
+      />
     </div>
   )
 }
